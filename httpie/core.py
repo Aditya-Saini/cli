@@ -66,6 +66,24 @@ def raw_main(
         if include_traceback:
             raise
 
+    def handle_interruption(
+        e: Union[KeyboardInterrupt, SystemExit],
+        current_status: ExitStatus,
+    ) -> ExitStatus:
+        """
+        Shared handling of Ctrl-C and SystemExit for both stages of a run
+        (argument parsing and the main program). Must be called from within
+        the ``except`` block so that ``raise`` re-raises ``e``.
+        """
+        if isinstance(e, SystemExit) and e.code == ExitStatus.SUCCESS:
+            return current_status
+        env.stderr.write('\n')
+        if include_traceback:
+            raise
+        if isinstance(e, KeyboardInterrupt):
+            return ExitStatus.ERROR_CTRL_C
+        return ExitStatus.ERROR
+
     if include_debug_info:
         print_debug_info(env)
         if args == ['--debug']:
@@ -83,17 +101,8 @@ def raw_main(
         if include_traceback:
             raise
         exit_status = ExitStatus.ERROR
-    except KeyboardInterrupt:
-        env.stderr.write('\n')
-        if include_traceback:
-            raise
-        exit_status = ExitStatus.ERROR_CTRL_C
-    except SystemExit as e:
-        if e.code != ExitStatus.SUCCESS:
-            env.stderr.write('\n')
-            if include_traceback:
-                raise
-            exit_status = ExitStatus.ERROR
+    except (KeyboardInterrupt, SystemExit) as e:
+        exit_status = handle_interruption(e, exit_status)
     else:
         check_updates(env)
         try:
@@ -101,17 +110,8 @@ def raw_main(
                 args=parsed_args,
                 env=env,
             )
-        except KeyboardInterrupt:
-            env.stderr.write('\n')
-            if include_traceback:
-                raise
-            exit_status = ExitStatus.ERROR_CTRL_C
-        except SystemExit as e:
-            if e.code != ExitStatus.SUCCESS:
-                env.stderr.write('\n')
-                if include_traceback:
-                    raise
-                exit_status = ExitStatus.ERROR
+        except (KeyboardInterrupt, SystemExit) as e:
+            exit_status = handle_interruption(e, exit_status)
         except requests.Timeout:
             exit_status = ExitStatus.ERROR_TIMEOUT
             env.log_error(f'Request timed out ({parsed_args.timeout}s).')
